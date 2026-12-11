@@ -1,4 +1,4 @@
-.PHONY: install install-ui test unit eval eval-live report drift seed ui clean
+.PHONY: install install-ui test unit eval eval-live report drift seed ui demo clean
 
 install:
 	pip install -e .
@@ -23,11 +23,15 @@ report:
 drift:
 	aijudge drift --fail-on-regression
 
-seed:            ## build a local offline history for the dashboard
+seed:            ## build a demo history in ./aijudge_demo.db (never touches $$DATABASE_URL)
 	aijudge seed --runs 6
 
-ui:              ## launch the Streamlit dashboard
+ui:              ## launch the Streamlit dashboard on your results
 	aijudge ui
 
+demo:            ## seed the demo database and open it in the dashboard
+	aijudge seed --runs 6
+	aijudge ui --demo
+
 clean:
-	rm -rf eval_results.db reports/*.md reports/*.xml .deepeval
+	rm -rf eval_results.db aijudge_demo.db reports/*.md reports/*.xml .deepeval

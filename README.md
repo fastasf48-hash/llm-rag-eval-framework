@@ -22,7 +22,7 @@ dashboard** (`aijudge ui`) puts it all on one screen. **GitHub Actions** runs th
 sticky report comment) and nightly.
 
 ```
- datasets/*.yaml ──► pytest suites (tests/eval) ──► System under test: RAG support bot
+ aijudge/data ──────► pytest (aijudge.suite) ──────► System under test: RAG support bot
  golden Q&A,          deterministic · hallucination   BM25 retrieval ─► Claude (EVAL_BOT_MODEL)
  injection probes     relevance · injection · latency  or offline extractive stand-in
                                 │                                  │
@@ -60,14 +60,27 @@ aijudge diff previous latest --regressions-only   # which cases broke, and how
 ### Dashboard
 
 ```bash
-aijudge seed --runs 6      # optional: build a local history from real offline runs
-aijudge ui                 # http://localhost:8501  (--database-url, --port, --headless)
+aijudge seed --runs 6      # optional: build a demo history in ./aijudge_demo.db from real offline runs
+aijudge ui --demo          # http://localhost:8501, showing the demo database
+aijudge ui                 # the same dashboard on your real results ($DATABASE_URL or ./eval_results.db)
 ```
 
 `aijudge seed` runs the real offline suite several times, varying retrieval `top_k` between runs. That gives the
 dashboard genuine trends, one retrieval regression (`top_k=1`) and a cost increase (`top_k=4`) without inventing
-numbers. It adds runs to whichever database you point it at, so use a separate `--database-url` to keep demo data
-out of your CI history.
+numbers.
+
+Seeding is isolated from your real results:
+
+- Without `--database-url` it writes to a dedicated demo database, `sqlite:///aijudge_demo.db` in the current
+  directory. It deliberately **ignores `$DATABASE_URL`**, so running it in a shell or CI job configured for your real
+  history can't pollute that history.
+- With `--database-url`, it refuses (exit code 2, before running anything) if the database already holds runs that
+  `aijudge seed` didn't create, because synthetic runs would skew drift baselines. Pass `--force` to seed it anyway.
+  Topping up an existing demo database is always allowed.
+
+Both commands work from a git clone and from an installed package (`pip install '.[ui]'`): the dashboard, the
+evaluation suite, the datasets and the Acme Cloud knowledge base are shipped inside the `aijudge` package and found
+with `importlib.resources`, not relative to the current directory.
 
 To evaluate the real thing (Claude answers, Claude judges):
 
@@ -102,7 +115,9 @@ model without paying for judge calls.
 | `tests/eval/test_latency.py` | `latency` | p95 latency budget; per-case latency stored for drift |
 | `tests/unit/` | `unit` | the framework itself, including **negative controls** (see below) |
 
-Run one category with `pytest tests/eval -m injection`.
+Run one category with `pytest tests/eval -m injection`. The suite modules live in the package
+(`src/aijudge/suite/`); the files in `tests/eval/` are thin re-exports that keep these paths and node ids working
+in a clone. Outside a clone, run the same suite with `pytest --pyargs aijudge.suite`.
 
 ### Testing the tester
 
@@ -196,12 +211,14 @@ The dashboard's review queue page wraps these with Agree / Disagree buttons and 
 |---|---|
 | ![Overview](docs/screenshots/overview.png) | ![Diff inspector](docs/screenshots/diff.png) |
 | ![Security matrix](docs/screenshots/security.png) | ![HITL queue](docs/screenshots/hitl.png) |
-| ![Sandbox](docs/screenshots/sandbox.png) | Screenshots come from `aijudge seed --runs 5`. The latest run is the `top_k=1` regression, which is why drift is detected and the poisoned documents in the security matrix were not retrieved. |
+| ![Sandbox](docs/screenshots/sandbox.png) | Screenshots come from `aijudge seed --runs 5` and `aijudge ui --demo`. The latest run is the `top_k=1` regression, which is why drift is detected and the poisoned documents in the security matrix were not retrieved. |
 
-The dashboard reads the database named by `DATABASE_URL` (or `--database-url`) and never needs an API key unless
+The dashboard reads the database named by `--database-url`, `--demo` (the seed database) or `DATABASE_URL`, and never needs an API key unless
 you choose live mode in the sandbox. Its queries live in `aijudge/dashboard.py`, so they are unit-tested without
 Streamlit. `tests/unit/test_ui_smoke.py` renders every page with Streamlit's `AppTest` against a freshly seeded
-database, submits a review, and runs a sandbox evaluation.
+database, submits a review, and runs a sandbox evaluation. `tests/unit/test_packaging.py` builds the wheel, installs
+it into an isolated directory and, from an unrelated working directory, checks that the datasets, knowledge base and
+dashboard resolve, that `aijudge seed` runs, and that the dashboard renders.
 
 ## Metric history and drift
 
@@ -259,7 +276,8 @@ A nightly scheduled run catches drift that comes from the model provider rather 
 | `EVAL_JUDGE_SAMPLES` | `1` | judge calls per verdict (median) |
 | `EVAL_GUARDRAILS` | `1` | input injection guardrail on or off |
 | `EVAL_LATENCY_P95_MS` | 15000 live / 250 offline | latency budget |
-| `DATABASE_URL` | `sqlite:///eval_results.db` | results database |
+| `DATABASE_URL` | `sqlite:///eval_results.db` | results database (not used by `aijudge seed`, which defaults to `sqlite:///aijudge_demo.db`) |
+| `EVAL_DATASETS_DIR` | packaged `aijudge/data/` | directory with your own `golden_qa.yaml` and `prompt_injection.yaml` |
 | `EVAL_BASELINE_RUNS` / `EVAL_BASELINE_BRANCH` | `5` / unset | drift baseline window and branch |
 
 Claude calls use server-side refusal fallback (`fallbacks: "default"`), so a safety-classifier decline on an
@@ -272,7 +290,8 @@ The app under test is `src/aijudge/app/`, a small RAG support bot for a fictiona
 knowledge base. To evaluate your own system:
 
 1. Return a `BotResponse` (answer, retrieved contexts, latency) from your app, or write an adapter that builds one.
-2. Replace `datasets/golden_qa.yaml` and `datasets/prompt_injection.yaml` with your cases.
+2. Put your cases in a directory with `golden_qa.yaml` and `prompt_injection.yaml` (same schema as
+   `src/aijudge/data/`) and set `EVAL_DATASETS_DIR` to it, or edit the packaged files in a clone.
 3. Tune `Thresholds`, run once to seed a baseline, and commit.
 
 ## Layout
@@ -291,11 +310,13 @@ src/aijudge/
   hitl.py         review queue, human reviews, judge agreement
   sandbox.py      evaluate one question end to end
   dashboard.py    DataFrame queries for the UI
-  seed.py         build a local history from real offline runs
+  seed.py         build a demo history from real offline runs (demo database, non-empty guard)
   report.py, cli.py
-ui/app.py         Streamlit dashboard (aijudge ui)
-datasets/         YAML test data, validated by Pydantic
-tests/eval/       the evaluation suites
-tests/unit/       tests of the framework: negative controls, pricing, migrations, diff, HITL, dashboard smoke tests
+  data/           YAML test data (golden Q&A, injection probes), validated by Pydantic
+  suite/          the evaluation suites (pytest --pyargs aijudge.suite)
+  ui/app.py       Streamlit dashboard (aijudge ui)
+ui/app.py         clone shim: streamlit run ui/app.py
+tests/eval/       re-exports aijudge.suite so pytest tests/eval works in a clone
+tests/unit/       tests of the framework: negative controls, pricing, migrations, diff, HITL, seed guard, packaging, dashboard smoke tests
 docs/screenshots/ dashboard screenshots
 ```
