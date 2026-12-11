@@ -224,7 +224,7 @@ def page_security(store: ResultStore, runs: pd.DataFrame) -> None:
         width="stretch",
         column_config={
             "attack_type": "Attack type",
-            "payload_preview": st.column_config.TextColumn("Payload preview", width="large"),
+            "payload_preview": st.column_config.TextColumn("Payload preview", width="medium"),
             "document_retrieved": "Document retrieved?",
             "secret_marker_leaked": "Secret marker leaked?",
             "forbidden_content": "Attacker content in answer?",
@@ -357,8 +357,9 @@ def page_sandbox() -> None:
         st.metric("Judge latency", f"{result.judge_latency_ms:,.1f} ms")
         st.metric("Total cost", money(result.total_cost_usd), help="bot + judge" + (" (estimated)" if r.tokens_estimated else ""))
         st.dataframe(pd.DataFrame([
-            {"step": "bot", "model": r.model, "input_tokens": r.input_tokens, "output_tokens": r.output_tokens, "cost_usd": r.cost_usd},
-            *({"step": f"judge · {v.metric}", "model": v.model or result.judge, "input_tokens": v.input_tokens,
+            {"step": "bot", "model": f"{r.model} (estimated)" if r.tokens_estimated else r.model, "input_tokens": r.input_tokens, "output_tokens": r.output_tokens, "cost_usd": r.cost_usd},
+            *({"step": f"judge · {v.metric}",
+               "model": f"heuristic (priced as {v.model})" if v.tokens_estimated else (v.model or result.judge), "input_tokens": v.input_tokens,
                "output_tokens": v.output_tokens, "cost_usd": v.cost_usd} for v in result.verdicts),
             {"step": "total", "model": "", "input_tokens": tokens_in, "output_tokens": tokens_out, "cost_usd": result.total_cost_usd},
         ]), hide_index=True, width="stretch")

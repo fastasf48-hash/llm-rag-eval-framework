@@ -109,7 +109,8 @@ def cmd_ui(args) -> int:
     env = dict(os.environ)
     if args.database_url:
         env["DATABASE_URL"] = args.database_url
-    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port), "--server.headless", str(args.headless).lower()]
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port), "--server.headless", str(args.headless).lower(),
+           "--browser.gatherUsageStats", "false"]
     return subprocess.call(cmd, env=env)
 
 
