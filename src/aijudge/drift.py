@@ -12,10 +12,12 @@ from aijudge.storage import EvalRun, ResultStore
 
 Status = Literal["regressed", "improved", "stable", "new"]
 
+RUN_COST_METRIC = "run_cost_usd"
+
 
 class MetricDrift(BaseModel):
     metric: str
-    statistic: Literal["mean", "p95"]
+    statistic: Literal["mean", "p95", "total"]
     current: float
     baseline: float | None
     delta: float | None
@@ -37,6 +39,9 @@ def compare(current: dict[str, dict], baselines: list[dict[str, dict]], threshol
     """Pure comparison logic, separated from storage so it is easy to unit-test."""
     drifts = []
     for metric, stats in current.items():
+        if "total" in stats:  # run-level totals such as cost: relative change vs. the baseline median
+            drifts.append(_compare_total(metric, stats, baselines, thresholds.drift_cost_increase))
+            continue
         higher_is_better = bool(stats["higher_is_better"])
         statistic = "mean" if higher_is_better else "p95"
         value = stats[statistic]
@@ -61,7 +66,27 @@ def compare(current: dict[str, dict], baselines: list[dict[str, dict]], threshol
     return drifts
 
 
+def _compare_total(metric: str, stats: dict, baselines: list[dict[str, dict]], max_increase: float) -> MetricDrift:
+    value = stats["total"]
+    history = [b[metric]["total"] for b in baselines if metric in b and b[metric].get("total") is not None]
+    if not history:
+        return MetricDrift(metric=metric, statistic="total", current=value, baseline=None, delta=None, status="new", pass_rate=stats["pass_rate"])
+    base = statistics.median(history)
+    delta = value - base
+    relative = delta / base if base else (float("inf") if delta > 0 else 0.0)
+    status: Status = "regressed" if relative > max_increase else "improved" if relative < -max_increase else "stable"
+    return MetricDrift(metric=metric, statistic="total", current=value, baseline=base, delta=delta, status=status, pass_rate=stats["pass_rate"])
+
+
+def run_summary(store: ResultStore, run: EvalRun) -> dict[str, dict]:
+    """Per-metric aggregates plus run-level totals (cost) for one run."""
+    summary = store.metric_summary(run.id)
+    if run.total_cost_usd is not None:
+        summary[RUN_COST_METRIC] = {"total": run.total_cost_usd, "pass_rate": 1.0, "higher_is_better": False}
+    return summary
+
+
 def detect_drift(store: ResultStore, run: EvalRun, thresholds: Thresholds, baseline_runs: int = 5, branch: str | None = None) -> DriftReport:
     previous = store.previous_runs(run, limit=baseline_runs, branch=branch)
-    metrics = compare(store.metric_summary(run.id), [store.metric_summary(p.id) for p in previous], thresholds)
+    metrics = compare(run_summary(store, run), [run_summary(store, p) for p in previous], thresholds)
     return DriftReport(run_id=run.id, baseline_run_ids=[p.id for p in previous], metrics=metrics)

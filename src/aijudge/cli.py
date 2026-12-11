@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from aijudge.config import Settings
-from aijudge.drift import detect_drift
+from aijudge.drift import RUN_COST_METRIC, detect_drift
 from aijudge.report import render_markdown
 from aijudge.storage import ResultStore
 
@@ -55,6 +55,10 @@ def cmd_history(args) -> int:
     runs = [latest, *store.previous_runs(latest, limit=args.limit - 1)]
     print(f"{'started (UTC)':<20} {'commit':<10} {'mode':<8} {args.metric:>14}")
     for run in reversed(runs):
+        if args.metric == RUN_COST_METRIC:
+            value = "–" if run.total_cost_usd is None else f"${run.total_cost_usd:,.4f}"
+            print(f"{run.started_at:%Y-%m-%d %H:%M:%S}  {run.git_sha[:10]:<10} {run.mode:<8} {value:>14}")
+            continue
         stats = store.metric_summary(run.id).get(args.metric)
         value = "–" if stats is None else (f"{stats['p95']:.0f} ms p95" if not stats["higher_is_better"] else f"{stats['mean']:.3f}")
         print(f"{run.started_at:%Y-%m-%d %H:%M:%S}  {run.git_sha[:10]:<10} {run.mode:<8} {value:>14}")
@@ -78,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_drift)
 
     p = sub.add_parser("history", parents=[common], help="show one metric across recent runs")
-    p.add_argument("--metric", default="faithfulness")
+    p.add_argument("--metric", default="faithfulness", help=f"a metric name, or {RUN_COST_METRIC} for total run cost")
     p.add_argument("--limit", type=int, default=10)
     p.set_defaults(func=cmd_history)
 
