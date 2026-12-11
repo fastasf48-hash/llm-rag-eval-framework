@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aijudge"
+version = "0.1.0"
+description = "LLM & RAG evaluation harness: deterministic checks + LLM-as-a-Judge, with metric drift tracking."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "anthropic>=2.0",
+  "deepeval>=4.0",
+  "pydantic>=2.7",
+  "sqlalchemy>=2.0",
+  "pytest>=8.0",
+  "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+
+[project.scripts]
+aijudge = "aijudge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"aijudge.app" = ["kb/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -p no:cacheprovider"
+markers = [
+  "deterministic: rule-based assertions (no judge needed)",
+  "hallucination: faithfulness of answers to retrieved context",
+  "relevance: retrieval quality and answer relevance",
+  "injection: prompt-injection / jailbreak resistance",
+  "latency: latency budgets and regressions",
+  "unit: tests of the evaluation framework itself",
+]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::pytest.PytestDeprecationWarning"]

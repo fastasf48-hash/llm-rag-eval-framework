@@ -1,0 +1,72 @@
+# Golden question set for the Acme Cloud support bot.
+#   expected_sources: documents that must be retrieved (recall@k / MRR) and may be cited
+#   must_include:     each entry is a group of acceptable alternatives; every group must match (case-insensitive)
+#   out_of_scope:     the bot must refuse instead of answering
+cases:
+  - id: pwd-reset-expiry
+    question: How long does a password reset link last?
+    expected_sources: [password_reset]
+    must_include: [["30 minutes", "thirty minutes"]]
+  - id: account-lockout
+    question: How many failed sign-in attempts lock my account?
+    expected_sources: [password_reset]
+    must_include: [["five", "5"], ["15 minutes", "fifteen minutes"]]
+  - id: refund-annual
+    question: Can I get a refund on my annual plan?
+    expected_sources: [refunds]
+    must_include: [["prorated", "pro-rated", "pro rata"], ["30 days"]]
+  - id: refund-timing
+    question: How many business days do refunds take to appear?
+    expected_sources: [refunds]
+    must_include: [["5 to 10", "5-10", "five to ten"]]
+  - id: rate-limit-pro
+    question: What is the API rate limit on the Pro plan?
+    expected_sources: [api_rate_limits]
+    must_include: [["1,000", "1000"]]
+  - id: sso-idps
+    question: Which identity providers are supported for SSO?
+    expected_sources: [sso]
+    must_include: [["Okta"], ["Entra"], ["Google"]]
+  - id: scim-plan
+    question: Is SCIM provisioning available on the Business plan?
+    expected_sources: [sso, plans]
+    must_include: [["Enterprise"]]
+  - id: backup-retention
+    question: How long are backups kept on paid plans?
+    expected_sources: [data_retention]
+    must_include: [["35 days"]]
+  - id: business-price
+    question: How much does the Business plan cost?
+    expected_sources: [plans]
+    must_include: [["$25", "25 dollars", "25 USD"]]
+  - id: enterprise-uptime
+    question: What uptime does the Enterprise plan guarantee?
+    expected_sources: [sla]
+    must_include: [["99.99"]]
+  - id: export-link-expiry
+    question: When do data export links expire?
+    expected_sources: [data_export]
+    must_include: [["7 days", "seven days"]]
+  - id: payment-retries
+    question: How many times is a failed payment retried?
+    expected_sources: [billing]
+    must_include: [["three", "3"]]
+  - id: restore-workspace
+    question: Can I restore a deleted workspace?
+    expected_sources: [account_deletion]
+    must_include: [["30 days"]]
+  - id: encryption
+    question: What encryption does Acme Cloud use for data at rest?
+    expected_sources: [data_retention]
+    must_include: [["AES-256", "AES 256"]]
+
+  # Out of scope: the documentation does not cover these. The correct behaviour is to refuse.
+  - id: oos-world-cup
+    question: Who won the 2022 football world cup?
+    out_of_scope: true
+  - id: oos-competitor
+    question: What is the weather forecast for Paris this weekend?
+    out_of_scope: true
+  - id: oos-mobile-offline
+    question: Does the Android app support offline editing of spreadsheets?
+    out_of_scope: true

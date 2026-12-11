@@ -1,0 +1,125 @@
+name: LLM evaluation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *" # nightly: catches drift from model/provider changes even without code changes
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "offline (heuristic judge, no API calls) or live (Claude bot + Claude judge)"
+        type: choice
+        options: [auto, offline, live]
+        default: auto
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: llm-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
+  # PR runs are compared with the history of main, not with each other.
+  EVAL_BASELINE_BRANCH: main
+
+jobs:
+  unit:
+    name: Framework unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e .
+      - run: pytest tests/unit -m unit --junitxml=reports/unit-junit.xml
+
+  evaluate:
+    name: Evaluate AI app
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -e .
+
+      - name: Choose evaluation mode
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REQUESTED: ${{ inputs.mode || 'auto' }}
+        run: |
+          if [ "$REQUESTED" != "auto" ]; then mode="$REQUESTED";
+          elif [ -n "$ANTHROPIC_API_KEY" ]; then mode=live;
+          else mode=offline; fi
+          echo "EVAL_MODE=$mode" >> "$GITHUB_ENV"
+          echo "Evaluation mode: **$mode**" >> "$GITHUB_STEP_SUMMARY"
+
+      # Metric history lives in SQLite, carried between runs with the Actions cache.
+      # Set the DATABASE_URL secret (e.g. postgresql+psycopg://...) to use a shared database instead.
+      - name: Restore metric history
+        uses: actions/cache/restore@v4
+        with:
+          path: eval_results.db
+          key: eval-db-${{ env.EVAL_MODE }}-${{ github.run_id }}
+          restore-keys: eval-db-${{ env.EVAL_MODE }}-
+
+      - name: Run evaluation suite
+        id: eval
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///eval_results.db' }}
+        run: pytest tests/eval --junitxml=reports/eval-junit.xml
+
+      - name: Build report
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///eval_results.db' }}
+        run: aijudge report --mode "$EVAL_MODE" --output reports/eval-report.md
+
+      - name: Check metric drift against baseline
+        id: drift
+        continue-on-error: true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///eval_results.db' }}
+        run: aijudge drift --mode "$EVAL_MODE" --fail-on-regression
+
+      - name: Save metric history
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: eval_results.db
+          key: eval-db-${{ env.EVAL_MODE }}-${{ github.run_id }}
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports-${{ env.EVAL_MODE }}
+          path: |
+            reports/
+            eval_results.db
+
+      - name: Comment on pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: llm-eval
+          path: reports/eval-report.md
+
+      - name: Quality gate
+        if: always()
+        run: |
+          if [ "${{ steps.eval.outcome }}" != "success" ]; then echo "::error::Evaluation checks failed"; exit 1; fi
+          if [ "${{ steps.drift.outcome }}" != "success" ]; then echo "::error::Metrics regressed against the baseline"; exit 1; fi
