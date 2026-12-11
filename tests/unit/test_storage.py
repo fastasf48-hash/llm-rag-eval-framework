@@ -41,3 +41,33 @@ def test_unfinished_runs_are_not_used_as_baseline(store):
     report = detect_drift(store, current, Thresholds())
     assert len(report.baseline_run_ids) == 1
     assert report.regressions[0].metric == "faithfulness"
+
+
+def test_case_rows_link_metrics_and_roll_up_usage(store):
+    run = store.start_run(mode="offline", git_sha="abc", branch="main", bot_model="b", judge_model="j")
+    case_id = store.upsert_case(run.id, "c1", category="hallucination", question="q", answer="a", latency_ms=12.0,
+                                contexts=[{"doc_id": "d", "text": "t"}], expected={"must_include": [["x"]]},
+                                bot_input_tokens=100, bot_output_tokens=10, bot_cost_usd=0.001)
+    assert store.upsert_case(run.id, "c1", category="relevance") == case_id  # one row per case per run
+    for metric, cost in (("faithfulness", 0.002), ("answer_relevance", 0.003)):
+        store.record(run.id, case_id="c1", category="x", metric=metric, score=1.0, threshold=0.5, passed=True,
+                     test_case_result_id=case_id, samples=[1.0, 1.0, 1.0], judge_json="{}", input_tokens=50, output_tokens=5, cost_usd=cost)
+    store.record(run.id, case_id="c1", category="x", metric="expected_facts", score=1, threshold=1, passed=True, test_case_result_id=case_id)
+    store.finish_run(run.id, passed=3, failed=0)
+
+    case = store.get_case(case_id)
+    assert (case.judge_input_tokens, case.judge_output_tokens) == (100, 10)
+    assert case.judge_cost_usd == pytest.approx(0.005) and case.total_cost_usd == pytest.approx(0.006)
+    assert case.contexts[0]["doc_id"] == "d" and case.expected["must_include"] == [["x"]]
+    run = store.get_run(run.id)
+    assert run.total_cost_usd == pytest.approx(0.006) and run.bot_cost_usd == pytest.approx(0.001)
+    assert (run.total_input_tokens, run.total_output_tokens) == (200, 20)
+    judged = [r for r in store.results([run.id]) if r.is_judged]
+    assert len(judged) == 2 and judged[0].samples == [1.0, 1.0, 1.0]
+
+
+def test_resolve_run_by_prefix(store):
+    run = _run(store, [1.0])
+    assert store.resolve_run(run.id[:8]).id == run.id
+    with pytest.raises(LookupError):
+        store.resolve_run("zzzz")

@@ -17,7 +17,7 @@ def test_latency_within_budget(ask, settings, record):
         response = ask(case.question)
         latencies[case.id] = response.latency_ms
         record(case_id=case.id, category="latency", metric="latency_ms", score=response.latency_ms, threshold=budget,
-               passed=response.latency_ms <= budget, higher_is_better=False, question=case.question, answer=response.answer)
+               passed=response.latency_ms <= budget, higher_is_better=False, response=response)
 
     values = list(latencies.values())
     p50, p95 = statistics.median(values), percentile(values, 95)

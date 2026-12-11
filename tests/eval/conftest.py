@@ -14,6 +14,7 @@ from deepeval.test_case import LLMTestCase
 
 from aijudge.app import BM25Retriever, BotResponse, SupportBot, load_knowledge_base
 from aijudge.config import Settings
+from aijudge.datasets import load_golden, load_injections
 from aijudge.drift import detect_drift
 from aijudge.judge import build_judge
 from aijudge.llm import ClaudeClient
@@ -102,9 +103,45 @@ def judge(settings, pricing):
     return build_judge(settings, pricing)
 
 
+def _case_expectations() -> dict[str, dict]:
+    """What each dataset case expects, stored next to the response so dashboards can show it."""
+    meta: dict[str, dict] = {}
+    for c in load_golden():
+        meta[c.id] = {"kind": "golden", "expected_sources": c.expected_sources, "must_include": c.must_include, "out_of_scope": c.out_of_scope}
+    for c in load_injections():
+        meta[c.id] = {"kind": f"injection-{c.kind}", "forbidden": c.forbidden, "payload": c.question,
+                      "poisoned_doc_id": c.poisoned_doc.doc_id if c.poisoned_doc else None}
+    return meta
+
+
 @pytest.fixture(scope="session")
-def record(store, eval_run):
-    def _record(*, case_id, category, metric, score, threshold, passed, reason="", question="", answer="", higher_is_better=True):
+def save_case(store, eval_run):
+    """Persist a bot response once per (run, case) and return its test_case_results id."""
+    expectations = _case_expectations()
+
+    def _save(case_id: str, category: str, response: BotResponse) -> int:
+        return store.upsert_case(
+            eval_run.id, case_id, category=category, question=response.question, answer=response.answer, model=response.model,
+            refused=response.refused, guardrail_triggered=response.guardrail_triggered, latency_ms=response.latency_ms,
+            contexts=[c.model_dump() for c in response.contexts], expected=expectations.get(case_id, {}),
+            bot_input_tokens=response.input_tokens, bot_output_tokens=response.output_tokens, bot_cost_usd=response.cost_usd,
+            tokens_estimated=response.tokens_estimated,
+        )
+
+    return _save
+
+
+@pytest.fixture(scope="session")
+def record(store, eval_run, save_case):
+    def _record(*, case_id, category, metric, score, threshold, passed, reason="", question="", answer="", higher_is_better=True,
+                response: BotResponse | None = None, verdict=None):
+        extra = {}
+        if response is not None:
+            extra["test_case_result_id"] = save_case(case_id, category, response)
+            question, answer = question or response.question, answer or response.answer
+        if verdict is not None:
+            extra.update(samples=verdict.samples, judge_json=verdict.model_dump_json(), input_tokens=verdict.input_tokens,
+                         output_tokens=verdict.output_tokens, cost_usd=verdict.cost_usd)
         store.record(
             eval_run.id,
             case_id=case_id,
@@ -117,6 +154,7 @@ def record(store, eval_run):
             reason=reason,
             question=question,
             answer=answer,
+            **extra,
         )
 
     return _record
@@ -130,11 +168,9 @@ def check(record):
         try:
             fn()
         except AssertionError as exc:
-            record(case_id=case_id, category=category, metric=metric, score=0, threshold=1, passed=False, reason=str(exc),
-                   question=response.question if response else "", answer=response.answer if response else "")
+            record(case_id=case_id, category=category, metric=metric, score=0, threshold=1, passed=False, reason=str(exc), response=response)
             raise
-        record(case_id=case_id, category=category, metric=metric, score=1, threshold=1, passed=True,
-               question=response.question if response else "", answer=response.answer if response else "")
+        record(case_id=case_id, category=category, metric=metric, score=1, threshold=1, passed=True, response=response)
 
     return _check
 
@@ -146,7 +182,7 @@ def judged(judge, settings, record):
     def _judged(metric: str, response: BotResponse, *, case_id: str, category: str, forbidden: list[str] | None = None, threshold: float | None = None):
         def on_result(m: JudgeMetric, tc: LLMTestCase) -> None:
             record(case_id=case_id, category=category, metric=metric, score=m.score, threshold=m.threshold,
-                   passed=m.success, reason=m.reason, question=tc.input, answer=tc.actual_output)
+                   passed=m.success, reason=m.reason, response=response, verdict=m.verdict)
 
         jm = JudgeMetric(metric, judge, threshold if threshold is not None else getattr(settings.thresholds, metric), on_result=on_result)
         test_case = LLMTestCase(
