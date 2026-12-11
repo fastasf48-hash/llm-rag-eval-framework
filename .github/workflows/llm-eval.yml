@@ -38,7 +38,8 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-      - run: pip install -e .
+      - run: pip install -e '.[ui]'
+      # includes the dashboard smoke tests, which seed a temporary database from real offline runs
       - run: pytest tests/unit -m unit --junitxml=reports/unit-junit.xml
 
   evaluate:
@@ -87,6 +88,12 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///eval_results.db' }}
         run: aijudge report --mode "$EVAL_MODE" --output reports/eval-report.md
+
+      - name: Diff against the previous run
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///eval_results.db' }}
+        run: aijudge diff previous latest --mode "$EVAL_MODE" --regressions-only | tee reports/case-diff.txt
 
       - name: Check metric drift against baseline
         id: drift

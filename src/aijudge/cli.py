@@ -70,8 +70,14 @@ def cmd_history(args) -> int:
 def cmd_diff(args) -> int:
     settings = Settings.from_env()
     store = ResultStore(args.database_url or settings.database_url)
+    recent = store.list_runs(mode=args.mode, limit=2)
+    named = {"latest": recent[0].id if recent else None, "previous": recent[1].id if len(recent) > 1 else None}
+    run_a, run_b = (named.get(ref, ref) for ref in (args.run_a, args.run_b))
+    if run_a is None or run_b is None:
+        print("Not enough finished runs to diff yet.")
+        return 0
     try:
-        diff = diff_runs(store, args.run_a, args.run_b)
+        diff = diff_runs(store, run_a, run_b)
     except LookupError as exc:
         sys.exit(str(exc))
     if args.json:
@@ -135,9 +141,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=10)
     p.set_defaults(func=cmd_history)
 
-    p = sub.add_parser("diff", help="compare two runs case by case (ids or unique id prefixes)")
+    p = sub.add_parser("diff", help="compare two runs case by case (ids, unique id prefixes, 'latest' or 'previous')")
     p.add_argument("run_a", help="baseline run")
     p.add_argument("run_b", help="target run")
+    p.add_argument("--mode", choices=["offline", "live"], help="which runs 'latest' and 'previous' refer to")
     p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
     p.add_argument("--regressions-only", action="store_true")
     p.add_argument("--json", action="store_true", help="machine-readable output")

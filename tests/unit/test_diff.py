@@ -94,3 +94,14 @@ def test_cli_diff_text_json_and_exit_code(store, two_runs, capsys):
 
     assert main(["diff", a.id, b.id, "--database-url", url, "--fail-on-regression"]) == 1
     assert main(["diff", b.id, b.id, "--database-url", url, "--fail-on-regression"]) == 0
+
+
+def test_cli_diff_accepts_latest_and_previous(store, two_runs, capsys):
+    url = str(store.engine.url)
+    assert main(["diff", "previous", "latest", "--database-url", url, "--fail-on-regression"]) == 1
+    assert "breaks" in capsys.readouterr().out
+
+
+def test_cli_diff_with_too_few_runs_is_a_no_op(tmp_path, capsys):
+    assert main(["diff", "previous", "latest", "--database-url", f"sqlite:///{tmp_path / 'empty.db'}"]) == 0
+    assert "Not enough finished runs" in capsys.readouterr().out

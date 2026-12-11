@@ -1,7 +1,10 @@
-.PHONY: install test unit eval eval-live report drift clean
+.PHONY: install install-ui test unit eval eval-live report drift seed ui clean
 
 install:
 	pip install -e .
+
+install-ui:
+	pip install -e '.[ui]'
 
 unit:
 	pytest tests/unit -m unit
@@ -19,6 +22,12 @@ report:
 
 drift:
 	aijudge drift --fail-on-regression
+
+seed:            ## build a local offline history for the dashboard
+	aijudge seed --runs 6
+
+ui:              ## launch the Streamlit dashboard
+	aijudge ui
 
 clean:
 	rm -rf eval_results.db reports/*.md reports/*.xml .deepeval
