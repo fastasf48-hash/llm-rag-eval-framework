@@ -320,3 +320,7 @@ tests/eval/       re-exports aijudge.suite so pytest tests/eval works in a clone
 tests/unit/       tests of the framework: negative controls, pricing, migrations, diff, HITL, seed guard, packaging, dashboard smoke tests
 docs/screenshots/ dashboard screenshots
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
