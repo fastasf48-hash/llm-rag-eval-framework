@@ -244,6 +244,6 @@ class HeuristicJudge:
 
 
 def build_judge(settings) -> Judge:
-    if settings.mode == "live":
+    if settings.judge_provider == "anthropic":
         return LLMJudge(ClaudeClient(settings.judge_model, effort=settings.judge_effort), samples=settings.judge_samples)
     return HeuristicJudge()

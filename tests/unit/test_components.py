@@ -81,3 +81,21 @@ def test_llm_judge_prompt_wraps_inputs_as_data():
     prompt = client.prompts[0]
     assert "<question>q?</question>" in prompt and "<answer>ans</answer>" in prompt
     assert "secret ctx" not in prompt  # answer relevance does not need the context
+
+
+def test_bot_and_judge_are_configured_independently(monkeypatch):
+    from aijudge.config import Settings
+    from aijudge.judge import HeuristicJudge, build_judge
+
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "EVAL_JUDGE_PROVIDER"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("EVAL_MODE", "offline")
+    assert Settings.from_env().judge_provider == "heuristic"
+
+    monkeypatch.setenv("EVAL_MODE", "live")
+    monkeypatch.setenv("EVAL_JUDGE_PROVIDER", "heuristic")
+    monkeypatch.setenv("EVAL_BOT_MODEL", "claude-sonnet-5-5")
+    monkeypatch.setenv("EVAL_JUDGE_MODEL", "claude-haiku-5-5")
+    s = Settings.from_env()
+    assert (s.mode, s.judge_provider, s.bot_model, s.judge_model) == ("live", "heuristic", "claude-sonnet-5-5", "claude-haiku-5-5")
+    assert isinstance(build_judge(s), HeuristicJudge)

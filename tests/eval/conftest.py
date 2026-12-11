@@ -48,7 +48,7 @@ def eval_run(settings, store, pytestconfig):
         git_sha=settings.git_sha,
         branch=settings.branch,
         bot_model=settings.bot_model if settings.mode == "live" else "offline-extractive",
-        judge_model=settings.judge_model if settings.mode == "live" else "heuristic",
+        judge_model=settings.judge_model if settings.judge_provider == "anthropic" else "heuristic",
     )
     yield run
     store.finish_run(run.id, passed=_outcomes["passed"], failed=_outcomes["failed"])

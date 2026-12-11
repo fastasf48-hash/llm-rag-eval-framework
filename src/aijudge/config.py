@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Mode = Literal["offline", "live"]
+JudgeProvider = Literal["anthropic", "heuristic"]
 
 
 class Thresholds(BaseModel):
@@ -25,12 +26,21 @@ class Thresholds(BaseModel):
     drift_score_drop: float = 0.05  # absolute drop in a metric's mean score
     drift_latency_increase: float = 0.30  # relative increase in p95 latency...
     drift_latency_min_ms: float = 50  # ...that is also at least this many ms (ignores noise on tiny values)
+    drift_cost_increase: float = 0.25  # relative increase in total run cost vs. the baseline median
 
 
 class Settings(BaseModel):
+    """Bot and judge are configured independently: the bot follows `mode`, the judge follows `judge_provider`.
+
+    EVAL_MODE=live + EVAL_JUDGE_PROVIDER=heuristic grades a real model cheaply; EVAL_MODE=offline +
+    EVAL_JUDGE_PROVIDER=anthropic exercises the LLM judge against the deterministic bot.
+    """
+
     mode: Mode
     bot_model: str = "claude-opus-5-5"
     judge_model: str = "claude-opus-5-5"
+    judge_provider: JudgeProvider = "heuristic"
+    pricing_file: str | None = None
     bot_effort: str = "low"
     judge_effort: str = "medium"
     judge_samples: int = Field(default=1, ge=1, description="Judge calls per verdict; median is used.")
@@ -55,8 +65,12 @@ class Settings(BaseModel):
             thresholds.latency_p95_ms = 250
         if "EVAL_LATENCY_P95_MS" in env:
             thresholds.latency_p95_ms = float(env["EVAL_LATENCY_P95_MS"])
+        judge_provider = env.get("EVAL_JUDGE_PROVIDER") or ("anthropic" if mode == "live" else "heuristic")
         return cls(
             mode=mode,  # type: ignore[arg-type]
+            judge_provider=judge_provider,  # type: ignore[arg-type]
+            pricing_file=env.get("EVAL_PRICING_FILE") or None,
+            top_k=int(env.get("EVAL_TOP_K", "3")),
             bot_model=env.get("EVAL_BOT_MODEL", cls.model_fields["bot_model"].default),
             judge_model=env.get("EVAL_JUDGE_MODEL", cls.model_fields["judge_model"].default),
             bot_effort=env.get("EVAL_BOT_EFFORT", "low"),
