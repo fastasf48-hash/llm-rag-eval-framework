@@ -1,13 +1,15 @@
-"""Command line: `aijudge report`, `aijudge drift`, `aijudge history`."""
+"""Command line: `aijudge report`, `aijudge drift`, `aijudge history`, `aijudge diff`."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
 
 from aijudge.config import Settings
+from aijudge.diff import diff_runs, format_diff
 from aijudge.drift import RUN_COST_METRIC, detect_drift
 from aijudge.report import render_markdown
 from aijudge.storage import ResultStore
@@ -65,6 +67,23 @@ def cmd_history(args) -> int:
     return 0
 
 
+def cmd_diff(args) -> int:
+    settings = Settings.from_env()
+    store = ResultStore(args.database_url or settings.database_url)
+    try:
+        diff = diff_runs(store, args.run_a, args.run_b)
+    except LookupError as exc:
+        sys.exit(str(exc))
+    if args.json:
+        payload = diff.model_dump()
+        if args.regressions_only:
+            payload["cases"] = [c.model_dump() for c in diff.regressions]
+        print(json.dumps(payload, indent=2, default=str))
+    else:
+        print(format_diff(diff, regressions_only=args.regressions_only))
+    return 1 if args.fail_on_regression and diff.regressions else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aijudge", description=__doc__)
     common = argparse.ArgumentParser(add_help=False)
@@ -85,6 +104,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--metric", default="faithfulness", help=f"a metric name, or {RUN_COST_METRIC} for total run cost")
     p.add_argument("--limit", type=int, default=10)
     p.set_defaults(func=cmd_history)
+
+    p = sub.add_parser("diff", help="compare two runs case by case (ids or unique id prefixes)")
+    p.add_argument("run_a", help="baseline run")
+    p.add_argument("run_b", help="target run")
+    p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    p.add_argument("--regressions-only", action="store_true")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.add_argument("--fail-on-regression", action="store_true", help="exit 1 if any case regressed")
+    p.set_defaults(func=cmd_diff)
 
     args = parser.parse_args(argv)
     return args.func(args)
