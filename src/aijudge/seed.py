@@ -4,7 +4,8 @@ Runs differ through real configuration changes (retrieval top-k), not invented n
 dashboard has trends, regressions and borderline judge verdicts to show without an API key.
 
 The suite ships inside the package (`aijudge.suite`), so seeding works from a git clone and from an
-installed wheel alike.
+installed wheel alike. Seeding writes to a dedicated demo database by default and refuses to mix its
+synthetic runs into a database that already holds real ones unless forced.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
+DEMO_DATABASE_URL = "sqlite:///aijudge_demo.db"
 SEED_BRANCH = "seed"
 
 # (top_k, label): a stable history, one retrieval regression, a recovery, and a costlier configuration.
@@ -26,6 +29,16 @@ SEED_PLAN: list[tuple[int, str]] = [(3, "baseline"), (3, "baseline"), (3, "basel
 # The suite runs in a scratch directory with this config, so the caller's pytest.ini / pyproject / conftest.py
 # never leak into the seed runs and nothing (DeepEval caches, .pytest_cache) is written into the caller's cwd.
 _PYTEST_INI = "[pytest]\naddopts = -p no:cacheprovider\n"
+
+
+class SeedTargetNotEmpty(RuntimeError):
+    """The target database already holds runs that `aijudge seed` did not create."""
+
+    def __init__(self, url: str, count: int) -> None:
+        self.url, self.count = url, count
+        super().__init__(f"{url} already holds {count} evaluation run(s) not created by `aijudge seed`; "
+                         "seeding would mix synthetic demo runs into its history and drift baselines. "
+                         "Seed a separate database (omit --database-url to use the demo database) or pass --force.")
 
 
 def absolute_database_url(database_url: str) -> str:
@@ -38,13 +51,39 @@ def absolute_database_url(database_url: str) -> str:
     return url.render_as_string(hide_password=False)
 
 
-def seed_runs(database_url: str, runs: int = 6, judge_samples: int = 3, quiet: bool = True) -> list[int]:
+def foreign_run_count(database_url: str) -> int:
+    """How many runs in the database were not created by `aijudge seed` (0 for a missing or empty database)."""
+    url = make_url(database_url)
+    if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:" and not Path(url.database).exists():
+        return 0  # don't create the file just to look inside it
+    engine = create_engine(url)
+    try:
+        with engine.connect() as conn:
+            if not inspect(conn).has_table("eval_runs"):
+                return 0
+            query = text("SELECT COUNT(*) FROM eval_runs WHERE branch IS NULL OR branch <> :seed")
+            return int(conn.execute(query, {"seed": SEED_BRANCH}).scalar_one())
+    finally:
+        engine.dispose()
+
+
+def check_seed_target(database_url: str, force: bool = False) -> None:
+    """Raise SeedTargetNotEmpty if the database holds real runs and `force` is not set."""
+    count = foreign_run_count(database_url)
+    if count and not force:
+        raise SeedTargetNotEmpty(database_url, count)
+
+
+def seed_runs(database_url: str = DEMO_DATABASE_URL, runs: int = 6, judge_samples: int = 3, quiet: bool = True,
+              force: bool = False) -> list[int]:
     """Run the packaged offline suite `runs` times against `database_url`. Returns pytest exit codes.
 
     Exit code 1 (some checks failed) is expected for the regression steps; anything above 1 means pytest
-    itself could not run (collection or usage error) and raises.
+    itself could not run (collection or usage error) and raises. Raises SeedTargetNotEmpty, before running
+    anything, if the database already holds runs that seeding did not create and `force` is False.
     """
     database_url = absolute_database_url(database_url)
+    check_seed_target(database_url, force=force)
     codes = []
     with tempfile.TemporaryDirectory(prefix="aijudge-seed-") as workdir:
         Path(workdir, "pytest.ini").write_text(_PYTEST_INI, encoding="utf-8")

@@ -85,14 +85,15 @@ print(json.dumps({"pkg": aijudge.__file__, "app": str(aijudge.ui.app_path()),
     assert info["golden"] > 0 and info["injections"] > 0 and info["kb"] >= 5
 
 
-def test_installed_seed_runs_the_packaged_suite(installed, tmp_path):
-    result = _run(installed, tmp_path, "-m", "aijudge.cli", "seed", "--runs", "1", "--judge-samples", "1", "--database-url", "sqlite:///seeded.db")
+def test_installed_seed_runs_the_packaged_suite_into_the_demo_db(installed, tmp_path):
+    result = _run(installed, tmp_path, "-m", "aijudge.cli", "seed", "--runs", "1", "--judge-samples", "1")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "seed run 1/1" in result.stdout and " passed" in result.stdout
-    db = tmp_path / "seeded.db"
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["seeded.db"]  # nothing else written into the cwd
+    demo = tmp_path / "aijudge_demo.db"
+    assert demo.is_file()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["aijudge_demo.db"]  # nothing else written into the cwd
 
-    report = _run(installed, tmp_path, "-m", "aijudge.cli", "report", "--database-url", f"sqlite:///{db}")
+    report = _run(installed, tmp_path, "-m", "aijudge.cli", "report", "--database-url", f"sqlite:///{demo}")
     assert report.returncode == 0 and "seed01" in report.stdout
 
 

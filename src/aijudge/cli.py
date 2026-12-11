@@ -91,12 +91,20 @@ def cmd_diff(args) -> int:
 
 
 def cmd_seed(args) -> int:
-    from aijudge.seed import seed_runs
+    from aijudge.seed import DEMO_DATABASE_URL, SeedTargetNotEmpty, absolute_database_url, seed_runs
 
-    url = args.database_url or Settings.from_env().database_url
+    url = absolute_database_url(args.database_url or DEMO_DATABASE_URL)
+    if not args.database_url and os.environ.get("DATABASE_URL"):
+        print("Note: ignoring $DATABASE_URL; seeding writes to the demo database unless --database-url is given.")
     print(f"Seeding {args.runs} offline run(s) into {url} …")
-    codes = seed_runs(url, runs=args.runs, judge_samples=args.judge_samples, quiet=False)
+    try:
+        codes = seed_runs(url, runs=args.runs, judge_samples=args.judge_samples, quiet=False, force=args.force)
+    except SeedTargetNotEmpty as exc:
+        print(f"Refusing to seed: {exc}", file=sys.stderr)
+        return 2
     print(f"Done: {sum(c == 0 for c in codes)} green run(s), {sum(c != 0 for c in codes)} with failing checks (expected for the regression steps).")
+    if not args.database_url:
+        print("View them with: aijudge ui --demo")
     return 0
 
 
@@ -116,6 +124,10 @@ def cmd_ui(args) -> int:
     env = dict(os.environ)
     if args.database_url:
         env["DATABASE_URL"] = args.database_url
+    elif args.demo:
+        from aijudge.seed import DEMO_DATABASE_URL, absolute_database_url
+
+        env["DATABASE_URL"] = absolute_database_url(DEMO_DATABASE_URL)
     cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port), "--server.headless", str(args.headless).lower(),
            "--browser.gatherUsageStats", "false"]
     return subprocess.call(cmd, env=env)
@@ -152,14 +164,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fail-on-regression", action="store_true", help="exit 1 if any case regressed")
     p.set_defaults(func=cmd_diff)
 
-    p = sub.add_parser("seed", help="run the offline suite several times to build a local history for the dashboard")
+    p = sub.add_parser("seed", help="run the offline suite several times to build a demo history for the dashboard",
+                       description="Run the packaged offline suite several times to build a demo run history. Writes to a dedicated "
+                                   "demo database (sqlite:///aijudge_demo.db in the current directory) unless --database-url is given; "
+                                   "$DATABASE_URL is deliberately ignored so CI or production results are never polluted.")
     p.add_argument("--runs", type=int, default=6)
     p.add_argument("--judge-samples", type=int, default=3, help="judge samples per verdict (shown in the dashboard)")
-    p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    p.add_argument("--database-url", help="where to write the seeded runs (default: sqlite:///aijudge_demo.db; $DATABASE_URL is not used)")
+    p.add_argument("--force", action="store_true", help="seed even if the database already holds runs not created by `aijudge seed`")
     p.set_defaults(func=cmd_seed)
 
     p = sub.add_parser("ui", help="launch the Streamlit dashboard")
-    p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    target = p.add_mutually_exclusive_group()
+    target.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    target.add_argument("--demo", action="store_true", help="open the demo database written by `aijudge seed` (sqlite:///aijudge_demo.db)")
     p.add_argument("--port", type=int, default=8501)
     p.add_argument("--headless", action="store_true", help="don't open a browser")
     p.set_defaults(func=cmd_ui)

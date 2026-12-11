@@ -391,7 +391,7 @@ def main() -> None:
         return
     runs = runs_frame(store, mode=mode) if mode else all_runs
     if runs.empty:
-        st.info("No finished runs in this database yet. Run `pytest tests/eval` or `aijudge seed --runs 6` to create some, "
+        st.info("No finished runs in this database yet. Run `pytest tests/eval` or `aijudge seed` (then `aijudge ui --demo`) to create some, "
                 "or try the Sandbox page.")
         return
     {"Overview & Drift": page_overview, "Run Diff Inspector": page_diff, "Security Matrix": page_security,
