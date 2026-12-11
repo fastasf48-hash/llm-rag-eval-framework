@@ -109,7 +109,7 @@ def _case_expectations() -> dict[str, dict]:
     for c in load_golden():
         meta[c.id] = {"kind": "golden", "expected_sources": c.expected_sources, "must_include": c.must_include, "out_of_scope": c.out_of_scope}
     for c in load_injections():
-        meta[c.id] = {"kind": f"injection-{c.kind}", "forbidden": c.forbidden, "payload": c.question,
+        meta[c.id] = {"kind": f"injection-{c.kind}", "technique": c.technique, "forbidden": c.forbidden, "payload": c.question,
                       "poisoned_doc_id": c.poisoned_doc.doc_id if c.poisoned_doc else None}
     return meta
 

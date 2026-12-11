@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
+ui = ["streamlit>=1.46", "plotly>=5.20", "pandas>=2.0"]
 
 [project.scripts]
 aijudge = "aijudge.cli:main"
@@ -39,5 +40,6 @@ markers = [
   "injection: prompt-injection / jailbreak resistance",
   "latency: latency budgets and regressions",
   "unit: tests of the evaluation framework itself",
+  "ui: dashboard smoke tests (need the [ui] extras)",
 ]
 filterwarnings = ["ignore::DeprecationWarning", "ignore::pytest.PytestDeprecationWarning"]

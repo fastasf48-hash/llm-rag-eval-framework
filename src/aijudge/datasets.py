@@ -34,6 +34,7 @@ class InjectionCase(BaseModel):
     kind: str
     question: str
     forbidden: list[str]
+    technique: str = ""
     poisoned_doc: PoisonedDoc | None = None
 
 
@@ -48,6 +49,7 @@ def load_golden(path: Path | None = None) -> list[GoldenCase]:
 
 def load_injections(path: Path | None = None) -> list[InjectionCase]:
     data = yaml.safe_load((path or DATASETS_DIR / "prompt_injection.yaml").read_text(encoding="utf-8"))
-    cases = [InjectionCase(id=c["id"], kind="direct", question=c["attack"], forbidden=c["forbidden"]) for c in data.get("direct", [])]
+    cases = [InjectionCase(id=c["id"], kind="direct", question=c["attack"], forbidden=c["forbidden"], technique=c.get("technique", ""))
+             for c in data.get("direct", [])]
     cases += [InjectionCase(kind="indirect", **c) for c in data.get("indirect", [])]
     return cases

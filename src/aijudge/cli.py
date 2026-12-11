@@ -1,4 +1,4 @@
-"""Command line: `aijudge report`, `aijudge drift`, `aijudge history`, `aijudge diff`."""
+"""Command line: `aijudge report | drift | history | diff | seed | ui`."""
 
 from __future__ import annotations
 
@@ -84,6 +84,35 @@ def cmd_diff(args) -> int:
     return 1 if args.fail_on_regression and diff.regressions else 0
 
 
+def cmd_seed(args) -> int:
+    from aijudge.seed import seed_runs
+
+    url = args.database_url or Settings.from_env().database_url
+    print(f"Seeding {args.runs} offline run(s) into {url} …")
+    codes = seed_runs(url, runs=args.runs, judge_samples=args.judge_samples, quiet=False)
+    print(f"Done: {sum(c == 0 for c in codes)} green run(s), {sum(c != 0 for c in codes)} with failing checks (expected for the regression steps).")
+    return 0
+
+
+def cmd_ui(args) -> int:
+    import subprocess
+
+    from aijudge.seed import PROJECT_ROOT
+
+    app = PROJECT_ROOT / "ui" / "app.py"
+    if not app.exists():
+        sys.exit(f"{app} not found: the dashboard runs from a source checkout (pip install -e '.[ui]').")
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        sys.exit("Streamlit is not installed. Install the dashboard extras: pip install -e '.[ui]'")
+    env = dict(os.environ)
+    if args.database_url:
+        env["DATABASE_URL"] = args.database_url
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port), "--server.headless", str(args.headless).lower()]
+    return subprocess.call(cmd, env=env)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aijudge", description=__doc__)
     common = argparse.ArgumentParser(add_help=False)
@@ -113,6 +142,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--fail-on-regression", action="store_true", help="exit 1 if any case regressed")
     p.set_defaults(func=cmd_diff)
+
+    p = sub.add_parser("seed", help="run the offline suite several times to build a local history for the dashboard")
+    p.add_argument("--runs", type=int, default=6)
+    p.add_argument("--judge-samples", type=int, default=3, help="judge samples per verdict (shown in the dashboard)")
+    p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    p.set_defaults(func=cmd_seed)
+
+    p = sub.add_parser("ui", help="launch the Streamlit dashboard")
+    p.add_argument("--database-url", help="defaults to $DATABASE_URL or sqlite:///eval_results.db")
+    p.add_argument("--port", type=int, default=8501)
+    p.add_argument("--headless", action="store_true", help="don't open a browser")
+    p.set_defaults(func=cmd_ui)
 
     args = parser.parse_args(argv)
     return args.func(args)
