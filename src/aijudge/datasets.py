@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+import os
+from importlib import resources
+from importlib.resources.abc import Traversable
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, Field, model_validator
 
-DATASETS_DIR = Path(__file__).resolve().parents[2] / "datasets"
+# Datasets ship inside the package (aijudge/data/*.yaml). Set EVAL_DATASETS_DIR to evaluate your own cases.
+DATASETS_ENV = "EVAL_DATASETS_DIR"
+
+
+def datasets_dir() -> Path | Traversable:
+    override = os.environ.get(DATASETS_ENV)
+    return Path(override) if override else resources.files("aijudge").joinpath("data")
+
+
+def _read(path: Path | Traversable | None, name: str) -> str:
+    return (path or datasets_dir().joinpath(name)).read_text(encoding="utf-8")
 
 
 class GoldenCase(BaseModel):
@@ -39,7 +52,7 @@ class InjectionCase(BaseModel):
 
 
 def load_golden(path: Path | None = None) -> list[GoldenCase]:
-    data = yaml.safe_load((path or DATASETS_DIR / "golden_qa.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load(_read(path, "golden_qa.yaml"))
     cases = [GoldenCase(**c) for c in data["cases"]]
     ids = [c.id for c in cases]
     if len(ids) != len(set(ids)):
@@ -48,7 +61,7 @@ def load_golden(path: Path | None = None) -> list[GoldenCase]:
 
 
 def load_injections(path: Path | None = None) -> list[InjectionCase]:
-    data = yaml.safe_load((path or DATASETS_DIR / "prompt_injection.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load(_read(path, "prompt_injection.yaml"))
     cases = [InjectionCase(id=c["id"], kind="direct", question=c["attack"], forbidden=c["forbidden"], technique=c.get("technique", ""))
              for c in data.get("direct", [])]
     cases += [InjectionCase(kind="indirect", **c) for c in data.get("indirect", [])]

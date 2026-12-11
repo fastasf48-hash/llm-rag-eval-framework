@@ -103,15 +103,16 @@ def cmd_seed(args) -> int:
 def cmd_ui(args) -> int:
     import subprocess
 
-    from aijudge.seed import PROJECT_ROOT
+    from aijudge.ui import app_path
 
-    app = PROJECT_ROOT / "ui" / "app.py"
-    if not app.exists():
-        sys.exit(f"{app} not found: the dashboard runs from a source checkout (pip install -e '.[ui]').")
     try:
         import streamlit  # noqa: F401
     except ImportError:
-        sys.exit("Streamlit is not installed. Install the dashboard extras: pip install -e '.[ui]'")
+        sys.exit("Streamlit is not installed. Install the dashboard extras: pip install 'aijudge[ui]' (or pip install -e '.[ui]' in a clone)")
+    try:
+        app = app_path()
+    except FileNotFoundError as exc:
+        sys.exit(str(exc))
     env = dict(os.environ)
     if args.database_url:
         env["DATABASE_URL"] = args.database_url

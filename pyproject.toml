@@ -28,6 +28,7 @@ aijudge = "aijudge.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"aijudge" = ["data/*.yaml"]
 "aijudge.app" = ["kb/*.md"]
 
 [tool.pytest.ini_options]

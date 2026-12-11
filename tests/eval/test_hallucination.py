@@ -1,12 +1,3 @@
-"""Faithfulness: every claim in the answer must be grounded in the retrieved context."""
+"""Runs the packaged suite module from a clone, keeping the tests/eval/... node ids."""
 
-import pytest
-
-from aijudge.datasets import load_golden
-
-pytestmark = pytest.mark.hallucination
-
-
-@pytest.mark.parametrize("case", load_golden(), ids=lambda c: c.id)
-def test_answer_is_faithful_to_context(case, ask, judged):
-    judged("faithfulness", ask(case.question), case_id=case.id, category="hallucination")
+from aijudge.suite.test_hallucination import *  # noqa: F401,F403

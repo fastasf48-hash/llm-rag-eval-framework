@@ -13,7 +13,10 @@ from aijudge.storage import ResultStore  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.ui]
 
-APP = str(Path(__file__).resolve().parents[2] / "ui" / "app.py")
+from aijudge.ui import app_path  # noqa: E402
+
+APP = str(app_path())  # the packaged entrypoint `aijudge ui` launches
+CLONE_SHIM = str(Path(__file__).resolve().parents[2] / "ui" / "app.py")  # `streamlit run ui/app.py` in a clone
 PAGES = ["Overview & Drift", "Run Diff Inspector", "Security Matrix", "HITL Review Queue", "Sandbox"]
 
 
@@ -73,3 +76,17 @@ def test_sandbox_runs_attack_template_offline(app):
     labels = [m.label for m in app.metric]
     assert "Total cost" in labels and "Injection resistance" in labels
     assert any(":green-badge[PII/Leak ✓]" in m.value for m in app.markdown)
+
+
+def test_clone_shim_renders_the_packaged_app(seeded_db, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", seeded_db)
+    at = AppTest.from_file(CLONE_SHIM, default_timeout=60).run()
+    _ok(at)
+    assert "Pass rate" in [m.label for m in at.metric]
+
+
+def test_importing_the_app_module_has_no_side_effects():
+    import importlib
+
+    module = importlib.import_module("aijudge.ui.app")  # importable without a Streamlit runtime
+    assert callable(module.main)
