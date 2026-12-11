@@ -37,7 +37,7 @@ def v1_db(tmp_path):
 def test_v1_database_is_upgraded_in_place(v1_db):
     store = ResultStore(f"sqlite:///{v1_db}")
     insp = inspect(store.engine)
-    assert {"test_case_results", "aijudge_schema"} <= set(insp.get_table_names())
+    assert {"test_case_results", "human_reviews", "aijudge_schema"} <= set(insp.get_table_names())
     assert {"total_cost_usd", "total_input_tokens"} <= {c["name"] for c in insp.get_columns("eval_runs")}
     assert {"test_case_result_id", "samples_json", "judge_json", "cost_usd"} <= {c["name"] for c in insp.get_columns("metric_results")}
     with sqlite3.connect(v1_db) as conn:

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, inspect, select, text,
+    Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, inspect, select, text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -127,6 +127,27 @@ class MetricResult(Base):
     @property
     def is_judged(self) -> bool:
         return self.judge_json is not None
+
+
+class HumanReview(Base):
+    """A person's verdict on one judged metric result (judge calibration)."""
+
+    __tablename__ = "human_reviews"
+    __table_args__ = (
+        CheckConstraint("reviewer_verdict IN ('agree', 'disagree')", name="ck_review_verdict"),
+        CheckConstraint("human_score IS NULL OR (human_score BETWEEN 1 AND 5)", name="ck_review_score"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    test_case_result_id: Mapped[int] = mapped_column(ForeignKey("test_case_results.id"), index=True)
+    metric_result_id: Mapped[int | None] = mapped_column(ForeignKey("metric_results.id"), index=True)
+    metric: Mapped[str] = mapped_column(String(64))
+    reviewer_verdict: Mapped[str] = mapped_column(String(16))
+    human_score: Mapped[int | None] = mapped_column(Integer)
+    judge_score: Mapped[int | None] = mapped_column(Integer)  # judge's score on the 1-5 scale at review time
+    notes: Mapped[str | None] = mapped_column(Text)
+    reviewer: Mapped[str] = mapped_column(String(128), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class SchemaInfo(Base):
