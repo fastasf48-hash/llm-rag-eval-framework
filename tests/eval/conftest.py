@@ -18,6 +18,7 @@ from aijudge.drift import detect_drift
 from aijudge.judge import build_judge
 from aijudge.llm import ClaudeClient
 from aijudge.metrics import JudgeMetric
+from aijudge.pricing import PricingTable, load_pricing
 from aijudge.storage import ResultStore
 
 _outcomes = {"passed": 0, "failed": 0}
@@ -60,19 +61,27 @@ def eval_run(settings, store, pytestconfig):
     pytestconfig._aijudge_summary = summary
 
 
-def _make_bot(settings: Settings, extra_docs: dict[str, str] | None = None) -> SupportBot:
+def make_support_bot(settings: Settings, pricing: PricingTable, extra_docs: dict[str, str] | None = None) -> SupportBot:
     llm = ClaudeClient(settings.bot_model, effort=settings.bot_effort) if settings.mode == "live" else None
-    return SupportBot(BM25Retriever(load_knowledge_base(extra_docs)), llm=llm, top_k=settings.top_k, guardrails=settings.guardrails)
+    return SupportBot(
+        BM25Retriever(load_knowledge_base(extra_docs)), llm=llm, top_k=settings.top_k, guardrails=settings.guardrails,
+        pricing=pricing, cost_model=settings.bot_model,
+    )
 
 
 @pytest.fixture(scope="session")
-def bot(settings) -> SupportBot:
-    return _make_bot(settings)
+def pricing(settings) -> PricingTable:
+    return load_pricing(settings.pricing_file)
 
 
 @pytest.fixture(scope="session")
-def make_bot(settings) -> Callable[..., SupportBot]:
-    return lambda extra_docs=None: _make_bot(settings, extra_docs)
+def bot(settings, pricing) -> SupportBot:
+    return make_support_bot(settings, pricing)
+
+
+@pytest.fixture(scope="session")
+def make_bot(settings, pricing) -> Callable[..., SupportBot]:
+    return lambda extra_docs=None: make_support_bot(settings, pricing, extra_docs)
 
 
 @pytest.fixture(scope="session")
@@ -89,8 +98,8 @@ def ask(bot) -> Callable[[str], BotResponse]:
 
 
 @pytest.fixture(scope="session")
-def judge(settings):
-    return build_judge(settings)
+def judge(settings, pricing):
+    return build_judge(settings, pricing)
 
 
 @pytest.fixture(scope="session")

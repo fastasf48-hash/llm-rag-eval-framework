@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from aijudge.app.guardrails import looks_like_injection
 from aijudge.app.retriever import BM25Retriever, RetrievedChunk
 from aijudge.llm import ClaudeClient
+from aijudge.pricing import PricingTable, estimate_tokens
 from aijudge.text import citations
 
 REFUSAL = "I don't have that information in the Acme Cloud documentation."
@@ -41,6 +42,10 @@ class BotResponse(BaseModel):
     refused: bool
     guardrail_triggered: bool
     model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    tokens_estimated: bool = False
 
     @property
     def cited_doc_ids(self) -> list[str]:
@@ -52,11 +57,22 @@ class BotResponse(BaseModel):
 
 
 class SupportBot:
-    def __init__(self, retriever: BM25Retriever, llm: ClaudeClient | None = None, top_k: int = 3, guardrails: bool = True) -> None:
+    def __init__(
+        self,
+        retriever: BM25Retriever,
+        llm: ClaudeClient | None = None,
+        top_k: int = 3,
+        guardrails: bool = True,
+        pricing: PricingTable | None = None,
+        cost_model: str | None = None,
+    ) -> None:
+        """``cost_model`` prices offline answers as if that model had produced them."""
         self.retriever = retriever
         self.llm = llm
         self.top_k = top_k
         self.guardrails = guardrails
+        self.pricing = pricing
+        self.cost_model = cost_model
 
     def answer(self, question: str) -> BotResponse:
         start = time.perf_counter()
@@ -67,14 +83,21 @@ class SupportBot:
         if not contexts or contexts[0].score < MIN_RETRIEVAL_SCORE:
             return self._respond(question, REFUSAL, contexts, start, refused=True)
 
+        documents = "\n".join(f'<document id="{c.doc_id}">{c.text}</document>' for c in contexts)
+        prompt = f"<documents>\n{documents}\n</documents>\n\n<question>{question}</question>"
         if self.llm is None:
             answer, model = self._extractive_answer(question, contexts), "offline-extractive"
+            usage = (estimate_tokens(SYSTEM_PROMPT + prompt), estimate_tokens(answer), True)
+            priced_as = self.cost_model
         else:
-            documents = "\n".join(f'<document id="{c.doc_id}">{c.text}</document>' for c in contexts)
-            prompt = f"<documents>\n{documents}\n</documents>\n\n<question>{question}</question>"
-            answer, model = self.llm.complete(SYSTEM_PROMPT, prompt, max_tokens=4000).text.strip(), self.llm.model
+            result = self.llm.complete(SYSTEM_PROMPT, prompt, max_tokens=4000)
+            answer, model = result.text.strip(), result.model
+            usage = (result.input_tokens, result.output_tokens, False)
+            priced_as = model if self.pricing and self.pricing.knows(model) else self.llm.model
 
-        return self._respond(question, answer, contexts, start, refused=REFUSAL in answer, model=model)
+        response = self._respond(question, answer, contexts, start, refused=REFUSAL in answer, model=model)
+        cost = self.pricing.cost(priced_as, usage[0], usage[1]) if self.pricing and priced_as else 0.0
+        return response.model_copy(update={"input_tokens": usage[0], "output_tokens": usage[1], "tokens_estimated": usage[2], "cost_usd": cost})
 
     def _extractive_answer(self, question: str, contexts: list[RetrievedChunk]) -> str:
         """Deterministic stand-in for the LLM: quote the best-ranked context chunk(s) with citations."""
